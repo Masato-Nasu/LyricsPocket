@@ -40,7 +40,9 @@ let linkMap = loadLinkMap(); // trackKey -> lyricKey
 let currentLines = []; // active lyric lines
 let currentLineIndex = -1;
 
-let jpOn = true;
+let jpOn = false;
+const activeTranslations=new Map();
+function cancelTranslations(){for(const ctrl of activeTranslations.values())ctrl.abort();activeTranslations.clear();}
 let listOn = true;
 
 let syncTimer = null;
@@ -241,6 +243,7 @@ function autoPickLyricsForTrack(trackName){
 }
 
 function loadLyricsKey(key){
+  cancelTranslations();
   const info = lyricsMap.get(key);
   if (!info) return;
 
@@ -325,12 +328,17 @@ function maybeTranslateLine(i){
   setStatus("TRANSLATING...");
   const url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(q) + "&langpair=en|ja";
 
-  fetch(url)
+  if(activeTranslations.has(ln))return;
+  const ctrl=new AbortController();activeTranslations.set(ln,ctrl);
+  const timer=setTimeout(()=>ctrl.abort(),15000);
+  const current=()=>jpOn&&!ctrl.signal.aborted&&currentLines[i]===ln;
+  fetch(url,{signal:ctrl.signal,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'})
     .then((r)=>{
       if (!r || !r.ok) throw new Error("HTTP " + String(r && r.status ? r.status : 0));
       return r.json();
     })
     .then((j)=>{
+      if(!current())return;
       let txt = "";
       try{
         if (j && j.responseData && typeof j.responseData.translatedText === "string") txt = j.responseData.translatedText;
@@ -345,17 +353,20 @@ function maybeTranslateLine(i){
       setStatus("OK");
     })
     .catch((err)=>{
+      if(!current())return;
       ln.jp = "（翻訳失敗：ネット/CORS/制限の可能性）";
       const el = panelLyrics.querySelector('.lyLine[data-i="'+i+'"] .jp');
       if (el && jpOn) el.textContent = ln.jp;
       setCur(ln.en, ln.jp);
       setStatus("TRANSLATE FAILED");
-    });
+    }).finally(()=>{clearTimeout(timer);if(activeTranslations.get(ln)===ctrl)activeTranslations.delete(ln);});
 }
 
 // ---------- controls ----------
 function toggleJP(){
+  if(!jpOn&&!window.confirm('日本語訳を有効にすると、歌詞の行が外部翻訳サービス（MyMemory。設定された中継サーバーを経由する場合あり）へ送信されます。有効にしますか？'))return;
   jpOn = !jpOn;
+  if(!jpOn)cancelTranslations();
   btnJP.textContent = "JP: " + (jpOn ? "ON" : "OFF");
   btnJP.className = "pill " + (jpOn ? "on" : "off");
   renderLyricsLines();
@@ -368,6 +379,7 @@ function toggleList(){
 
 // ---------- events ----------
 inAudio.addEventListener("change", ()=>{
+  cancelTranslations();
   try{
     clearTracks();
     let files = Array.from(inAudio.files || []);
@@ -395,7 +407,8 @@ inAudio.addEventListener("change", ()=>{
 });
 
 inLyrics.addEventListener("change", ()=>{
-  const files = Array.from(inLyrics.files || []);
+  cancelTranslations();
+  const files = Array.from(inLyrics.files || []).filter(f=>f.size<=1024*1024).slice(0,200);
   if (!files.length){ inLyrics.value=""; return; }
 
   let left = files.length;
