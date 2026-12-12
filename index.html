@@ -93,7 +93,7 @@ label.btn{gap:8px}
         <button id="btnPrev" class="btn" type="button">PREV</button>
         <button id="btnNext" class="btn" type="button">NEXT</button>
         <button id="btnList" class="btn" type="button">LIST</button>
-        <button id="btnJP" class="pill on" type="button">JP: ON</button>
+        <button id="btnJP" class="pill off" type="button">JP: OFF</button>
       </div>
     </div>
 
@@ -192,7 +192,9 @@ let linkMap = loadLinkMap();
 
 let currentLines = [];
 let currentLineIndex = -1;
-let jpOn = true;
+let jpOn = false;
+const activeTranslations=new Map();
+function cancelTranslations(){for(const ctrl of activeTranslations.values())ctrl.abort();activeTranslations.clear();}
 let listOn = true;
 let syncTimer = null;
 
@@ -600,6 +602,7 @@ function autoPickLyrics(trackName){
 }
 
 function loadLyricsKey(key){
+  cancelTranslations();
   const tok = albumSessionToken;
   const info = lyricsMap.get(key);
   if (!info) return;
@@ -636,7 +639,8 @@ function openGoogleTranslate(text){
   const t = String(text||"").trim();
   if (!t) return;
   const u = "https://translate.google.com/?sl=en&tl=ja&text=" + encodeURIComponent(t) + "&op=translate";
-  try{ window.open(u, "_blank"); }catch(e){ location.href = u; }
+  if(!window.confirm("この歌詞の行をGoogle翻訳へ送信しますか？"))return;
+  try{ window.open(u, "_blank","noopener,noreferrer"); }catch(e){ setStatus("TRANSLATE FAILED"); }
 }
 
 function maybeTranslateLine(i){
@@ -655,13 +659,18 @@ function maybeTranslateLine(i){
   setStatus("TRANSLATING...");
   const url = buildTranslateURL(q);
 
-  fetch(url)
+  if(activeTranslations.has(ln))return;
+  const ctrl=new AbortController();activeTranslations.set(ln,ctrl);
+  const timer=setTimeout(()=>ctrl.abort(),15000);
+  const current=()=>jpOn&&!ctrl.signal.aborted&&currentLines[i]===ln;
+  fetch(url,{signal:ctrl.signal,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'})
     .then(async (r)=>{
       const data = await r.json().catch(()=>({}));
       data._httpStatus = r.status;
       return data;
     })
     .then((data)=>{
+      if(!current()||tok!==albumSessionToken)return;
       const status = (typeof data.responseStatus === "number") ? data.responseStatus : (data._httpStatus || 200);
       const details = data && data.responseDetails ? String(data.responseDetails) : "";
       const tt = data && data.responseData ? String(data.responseData.translatedText||"") : "";
@@ -696,17 +705,18 @@ function maybeTranslateLine(i){
       setStatus("TRANSLATE FAILED");
     })
     .catch(()=>{
-      if (tok !== albumSessionToken) return;
+      if(!current()||tok!==albumSessionToken)return;
       ln.jp = "（翻訳失敗：タップでGoogle翻訳）";
       ln._jpFallback = "google";
       renderLyrics();
       setCur(ln.en, ln.jp);
       setStatus("TRANSLATE FAILED");
-    });
+    }).finally(()=>{clearTimeout(timer);if(activeTranslations.get(ln)===ctrl)activeTranslations.delete(ln);});
 }
 
 // ----- events -----
 inAudio.addEventListener("change", ()=>{
+  cancelTranslations();
   const tok = albumSessionToken;
 try{
     // Album overwrite or re-pick: clear old state first
@@ -762,11 +772,12 @@ try{
 });
 
 inLyrics.addEventListener("change", ()=>{
+  cancelTranslations();
   const tok = albumSessionToken;
   lpAbortLyricReaders();
   lpClearLyrics();
 
-const files = Array.from(inLyrics.files || []);
+const files = Array.from(inLyrics.files || []).filter(f=>f.size<=1024*1024).slice(0,200);
   if (!files.length){ inLyrics.value=""; return; }
   let left = files.length;
   setStatus("LYRICS LOADING...");
@@ -882,7 +893,9 @@ btnList.addEventListener("click", ()=>{
   panelLists.classList.toggle("hidden", !listOn);
 });
 btnJP.addEventListener("click", ()=>{
+  if(!jpOn&&!window.confirm('日本語訳を有効にすると、歌詞の行が外部翻訳サービス（MyMemory。設定された中継サーバーを経由する場合あり）へ送信されます。有効にしますか？'))return;
   jpOn = !jpOn;
+  if(!jpOn)cancelTranslations();
   btnJP.textContent = "JP: " + (jpOn ? "ON":"OFF");
   btnJP.className = "pill " + (jpOn ? "on":"off");
   renderLyrics();
