@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+for(const path of ['index.html','app.js'])test(path+' requires opt-in and cancels stale translations',()=>{
+ const src=read(path);
+ if(path==='app.js')new vm.Script(src);
+ else for(const match of src.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))if(match[1].trim())new vm.Script(match[1]);
+ assert.match(src,/let jpOn = false/);
+ assert.match(src,/if\(!jpOn&&!window.confirm\(/);
+ assert.match(src,/if\(!jpOn\)cancelTranslations\(\)/);
+ assert.match(src,/activeTranslations.has\(ln\)/);
+ assert.match(src,/currentLines\[i\]===ln/);
+ assert.match(src,/redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'/);
+ assert.match(src,/activeTranslations.delete\(ln\)/);
+ assert.match(src,/f.size<=1024\*1024/);
+ const ctx={AbortController};vm.createContext(ctx);
+ vm.runInContext(src.slice(src.indexOf('const activeTranslations='),src.indexOf('let listOn',src.indexOf('const activeTranslations=')))+'\nthis.add=(key,ctrl)=>activeTranslations.set(key,ctrl);',ctx);
+ const ctrl=new AbortController();ctx.add('line',ctrl);ctx.cancelTranslations();assert.equal(ctrl.signal.aborted,true);
+});
