@@ -626,7 +626,7 @@ function loadLyricsKey(key){
 }
 
 // Translation endpoint
-// Uses MyMemory via Cloudflare Worker proxy (recommended to avoid CORS).
+// Uses the Cloudflare translation proxy (currently returns DeepL responses); direct MyMemory is a fallback configuration.
 const MYMEMORY_BASE = "https://api.mymemory.translated.net/get";
 const TRANSLATE_PROXY_BASE = location.hostname === "lyricspocket.masato-lab.com"
   ? "https://lyricspocket-translate.masato-lab.com/get"
@@ -895,7 +895,7 @@ btnList.addEventListener("click", ()=>{
   panelLists.classList.toggle("hidden", !listOn);
 });
 btnJP.addEventListener("click", ()=>{
-  if(!jpOn&&!window.confirm('日本語訳を有効にすると、歌詞の行が外部翻訳サービス（MyMemory。設定された中継サーバーを経由する場合あり）へ送信されます。有効にしますか？'))return;
+  if(!jpOn&&!window.confirm('日本語訳を有効にすると、歌詞の行が中継サーバーを経由して外部翻訳サービス（DeepL等）へ送信されます。中継を無効にした設定ではMyMemoryを使用します。有効にしますか？'))return;
   jpOn = !jpOn;
   if(!jpOn)cancelTranslations();
   btnJP.textContent = "JP: " + (jpOn ? "ON":"OFF");
