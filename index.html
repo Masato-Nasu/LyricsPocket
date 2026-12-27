@@ -628,7 +628,9 @@ function loadLyricsKey(key){
 // Translation endpoint
 // Uses MyMemory via Cloudflare Worker proxy (recommended to avoid CORS).
 const MYMEMORY_BASE = "https://api.mymemory.translated.net/get";
-const TRANSLATE_PROXY_BASE = "https://lyricspocket-translate.1bitexist.workers.dev/get"; // set "" to disable proxy
+const TRANSLATE_PROXY_BASE = location.hostname === "lyricspocket.masato-lab.com"
+  ? "https://lyricspocket-translate.masato-lab.com/get"
+  : "https://lyricspocket-translate.1bitexist.workers.dev/get"; // Keep the old interface working on GitHub Pages.
 
 function buildTranslateURL(q){
   const base = (TRANSLATE_PROXY_BASE && TRANSLATE_PROXY_BASE.trim()) ? TRANSLATE_PROXY_BASE.trim() : MYMEMORY_BASE;
